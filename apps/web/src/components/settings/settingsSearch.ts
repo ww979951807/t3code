@@ -976,6 +976,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("about check for updates download install upgrade release")],
   },
   {
+    id: "auto-updates",
+    title: msg("Automatic updates"),
+    to: "/settings/about",
+    searchTerms: [msg("auto update check download install background upgrade")],
+    desktopOnly: true,
+  },
+  {
     id: "update-track",
     title: msg("Update track"),
     to: "/settings/about",
