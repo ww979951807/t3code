@@ -52,6 +52,13 @@ jobs:
         with:
           install-args: --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
 
+      # On a Vite+ cache hit the composite appends a Git-Bash style path to
+      # GITHUB_PATH that PowerShell steps cannot resolve; re-add the Windows form.
+      - name: Ensure vp on PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-Content $env:GITHUB_PATH (Join-Path $env:USERPROFILE '.vite-plus\bin')
+
       - name: Ensure Electron runtime is installed
         run: vp run --filter @t3tools/desktop ensure:electron
 
