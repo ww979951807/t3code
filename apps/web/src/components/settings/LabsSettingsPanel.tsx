@@ -39,6 +39,7 @@ export function LabsSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
         <BoringSidebarRow />
+        <BoringSidebarGroupSettledRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <LinkedEnvironmentsRow />
@@ -76,7 +77,6 @@ function BoringSidebarRow() {
       {settings.boringSidebarEnabled ? (
         <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
           <BoringSidebarMultilineRow />
-          <BoringSidebarGroupSettledRow />
         </div>
       ) : null}
     </SettingsRow>
@@ -92,9 +92,8 @@ function BoringSidebarGroupSettledRow() {
     <SettingsRow
       {...searchableSetting("boring-sidebar-group-settled")}
       devicePreference
-      className="px-0 py-2 sm:px-0"
       description={gt(
-        "Also fold settled threads into their project folders instead of the Settled shelf below.",
+        "List the Settled section's threads under per-project group headers. The section stays at the bottom of the sidebar.",
       )}
       control={
         <Switch
@@ -103,6 +102,38 @@ function BoringSidebarGroupSettledRow() {
             updateSettings({ boringSidebarGroupSettled: Boolean(checked) })
           }
           aria-label={gt("Group settled threads by project")}
+        />
+      }
+    >
+      {settings.boringSidebarGroupSettled ? (
+        <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
+          <BoringSidebarSettledMultilineRow />
+        </div>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
+function BoringSidebarSettledMultilineRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("boring-sidebar-settled-multiline")}
+      devicePreference
+      className="px-0 py-2 sm:px-0"
+      description={gt(
+        "Show grouped settled rows on two lines: the title, then the branch, pull request, and agent.",
+      )}
+      control={
+        <Switch
+          checked={settings.boringSidebarSettledMultilineRows}
+          onCheckedChange={(checked) =>
+            updateSettings({ boringSidebarSettledMultilineRows: Boolean(checked) })
+          }
+          aria-label={gt("Two-line settled rows")}
         />
       }
     />
