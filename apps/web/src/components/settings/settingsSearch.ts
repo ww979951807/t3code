@@ -520,6 +520,20 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "boring-sidebar",
     searchTerms: [msg("beta boring sidebar folder rows multiline branch pull request details")],
   },
+  {
+    id: "boring-sidebar-group-settled",
+    title: msg("Group settled threads by project"),
+    to: "/settings/labs",
+    searchTerms: [msg("beta settled done finished shelf group project folders sidebar")],
+  },
+  {
+    id: "boring-sidebar-settled-multiline",
+    title: msg("Two-line settled rows"),
+    to: "/settings/labs",
+    // Shown inside the settled-grouping row only while it is on, so search lands on the parent.
+    targetId: "boring-sidebar-group-settled",
+    searchTerms: [msg("beta settled rows multiline branch pull request details grouped shelf")],
+  },
 
   {
     id: "tool-call-visibility",
