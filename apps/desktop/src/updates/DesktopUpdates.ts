@@ -213,6 +213,10 @@ export class DesktopUpdates extends Context.Service<
       channel: DesktopUpdateChannel,
       options?: { readonly minimumVersion?: string | undefined },
     ) => Effect.Effect<DesktopUpdateState, DesktopUpdateSetChannelError>;
+    /** Toggles the General "Automatic updates" setting and recomputes the update state. */
+    readonly setAutoUpdatesEnabled: (
+      enabled: boolean,
+    ) => Effect.Effect<DesktopUpdateState>;
     /** `allowDowngrade` is for a guarded track switch, which checked that older release. */
     readonly check: (
       reason: string,
@@ -353,6 +357,7 @@ function getAutoUpdateDisabledReason(args: {
   appImage?: string | undefined;
   isDebPackage: boolean;
   disabledByEnv: boolean;
+  disabledBySetting: boolean;
   hasUpdateFeedConfig: boolean;
 }): string | null {
   if (args.policy.mode === "off") {
@@ -366,6 +371,9 @@ function getAutoUpdateDisabledReason(args: {
   }
   if (args.disabledByEnv) {
     return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
+  }
+  if (args.disabledBySetting) {
+    return "Automatic updates are turned off in Settings.";
   }
   if (args.platform === "linux" && !args.appImage && !args.isDebPackage) {
     return "Automatic updates on Linux require the AppImage or the .deb package.";
@@ -486,6 +494,8 @@ export const make = Effect.gen(function* () {
 
   const resolveDisabledReason = Effect.gen(function* () {
     const hasFeedConfig = yield* hasUpdateFeedConfig;
+    // The user's General setting joins the built-in gates; off means manual checks only.
+    const disabledBySetting = !(yield* desktopSettings.get).autoUpdatesEnabled;
     return Option.fromNullishOr(
       getAutoUpdateDisabledReason({
         policy,
@@ -495,6 +505,7 @@ export const make = Effect.gen(function* () {
         appImage: Option.getOrUndefined(config.appImagePath),
         isDebPackage,
         disabledByEnv: config.disableAutoUpdate,
+        disabledBySetting,
         hasUpdateFeedConfig: hasFeedConfig,
       }),
     );
@@ -1091,6 +1102,11 @@ export const make = Effect.gen(function* () {
   });
 
   const startUpdatePollers: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
+    // A disabled auto-update setting skips both pollers; manual checks still work.
+    if (!(yield* desktopSettings.get).autoUpdatesEnabled) {
+      yield* logUpdaterInfo("auto-updates disabled by settings; skipping update pollers");
+      return;
+    }
     yield* Effect.sleep(AUTO_UPDATE_STARTUP_DELAY).pipe(
       Effect.andThen(checkForUpdates("startup")),
       Effect.catchCause((cause) => {
@@ -1472,6 +1488,20 @@ export const make = Effect.gen(function* () {
         );
         return yield* Ref.get(updateStateRef);
       }).pipe(Effect.ensuring(finishUpdateAction("channel")));
+    }),
+    setAutoUpdatesEnabled: Effect.fn("desktop.updates.setAutoUpdatesEnabled")(function* (
+      enabled: boolean,
+    ) {
+      yield* desktopSettings.setAutoUpdatesEnabled(enabled);
+      const disabledReason = yield* resolveDisabledReason;
+      yield* Ref.set(desktopState.canInstallUpdates, Option.isNone(disabledReason));
+      const channel = (yield* desktopSettings.get).updateChannel;
+      yield* setState(yield* baseUpdateState(channel, disabledReason));
+      if (Option.isNone(disabledReason) && !(yield* Ref.get(updaterConfiguredRef))) {
+        // Turning auto-updates on for the first time runs the same configuration path.
+        yield* configure;
+      }
+      return yield* Ref.get(updateStateRef);
     }),
     check: Effect.fn("desktop.updates.check")(function* (
       reason: string,
