@@ -4162,6 +4162,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         platform: options.platform,
         runtimeArchivePath: options.wslRuntime,
       }),
+      fileLimit: process.env.T3CODE_DESKTOP_PAYLOAD_FILE_LIMIT
+        ? Number(process.env.T3CODE_DESKTOP_PAYLOAD_FILE_LIMIT)
+        : undefined,
       verbose: options.verbose,
     });
   }
