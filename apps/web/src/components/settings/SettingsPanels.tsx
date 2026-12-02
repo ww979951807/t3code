@@ -469,6 +469,42 @@ function AboutVersionSection() {
           }
         />
       ) : null}
+      {hasDesktopBridge ? (
+        <SettingsRow
+          {...setting("auto-updates")}
+          description={
+            updatesDenial ??
+            (updateState?.message ?? gt("Check for updates automatically in the background."))
+          }
+          managed={updatesDenial}
+          control={
+            <Switch
+              checked={updateState?.enabled ?? true}
+              disabled={
+                updateState === null ||
+                updatesDenial !== undefined ||
+                updateState.status === "downloading"
+              }
+              onCheckedChange={(checked) => {
+                const bridge = window.desktopBridge;
+                if (!bridge || typeof bridge.setAutoUpdatesEnabled !== "function") return;
+                void bridge
+                  .setAutoUpdatesEnabled(Boolean(checked))
+                  .catch(() => {
+                    toastManager.add(
+                      stackedThreadToast({
+                        type: "error",
+                        title: gt("Could not change automatic updates"),
+                        description: gt("The setting change failed. Try again."),
+                      }),
+                    );
+                  });
+              }}
+              aria-label={gt("Automatic updates")}
+            />
+          }
+        />
+      ) : null}
       {hasDesktopBridge ? <CliCommandSettingsRow /> : null}
       {switchChannel === null ? null : (
         <UpdateTrackSwitchDialog channel={switchChannel} onClose={() => setSwitchChannel(null)} />
