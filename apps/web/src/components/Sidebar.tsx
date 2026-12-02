@@ -284,6 +284,7 @@ import {
   SidebarProjectFolderHeader,
   sidebarFolderRowId,
 } from "./sidebar/SidebarProjectFolderHeader";
+import { SettledProjectGroupHeader } from "./sidebar/SettledProjectGroupHeader";
 import {
   SidebarDragBoundary,
   SidebarSectionHeader,
@@ -348,6 +349,7 @@ const SETTLED_TAIL_PAGE_COUNT = 25;
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
+const EMPTY_SETTLED_KEYS: ReadonlySet<string> = new Set();
 
 const inboxReturns = createInboxReturnTracker();
 
@@ -443,6 +445,10 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Folds settled threads into those folders instead of the flat shelf below.
   readonly groupSettledEnabled: boolean;
+  // The project groups labeling the Settled shelf's per-project sections. Null
+  // keeps the shelf flat. Independent of `folderGroups`, so the settled setting
+  // never changes how active threads render.
+  readonly settledGroupSources: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
 }) {
@@ -458,6 +464,7 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     groupSettledEnabled,
+    settledGroupSources,
     keepEmptyFolders: keepEmpty,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
@@ -539,12 +546,20 @@ function useSidebarThreads(input: {
   const renderedSettledThreads = settledShelfExpanded
     ? visibleSettledThreads
     : routeThreadOnly(visibleSettledThreads, shelfRouteThreadKey);
-  // With the settled-grouping setting on, settled threads fold into project folders
-  // instead of the flat shelf; the route thread still shows inside its folder.
-  const groupedSettledThreads =
-    folderGroups !== null && groupSettledEnabled ? renderedSettledThreads : EMPTY_THREADS;
-  const flatSettledThreads =
-    folderGroups !== null && groupSettledEnabled ? EMPTY_THREADS : renderedSettledThreads;
+  // With the settled-grouping setting on, the Settled shelf lists its threads
+  // under per-project group headers; the shelf itself stays in place.
+  const settledGroups =
+    groupSettledEnabled && settledGroupSources !== null
+      ? groupSidebarThreadsByProject(settledGroupSources, renderedSettledThreads, () => false)
+      : null;
+  const groupedSettledThreadKeys =
+    settledGroups === null
+      ? EMPTY_SETTLED_KEYS
+      : new Set(settledGroups.flatMap((folder) => folder.threads.map(threadShellKey)));
+  const ungroupedSettledThreads =
+    settledGroups === null
+      ? EMPTY_THREADS
+      : renderedSettledThreads.filter((thread) => !groupedSettledThreadKeys.has(threadShellKey(thread)));
   const visibleSnoozedThreads = snoozedShelfExpanded
     ? snoozedThreads
     : routeThreadOnly(snoozedThreads, shelfRouteThreadKey);
@@ -554,7 +569,7 @@ function useSidebarThreads(input: {
   const projectFolders =
     folderGroups === null
       ? null
-      : groupSidebarThreadsByProject(folderGroups, [...activeThreads, ...groupedSettledThreads], keepEmpty).map((folder) => {
+      : groupSidebarThreadsByProject(folderGroups, activeThreads, keepEmpty).map((folder) => {
           const collapsed = !resolveProjectExpanded(
             projectExpandedById,
             sidebarFolderExpansionKeys(folder.group),
@@ -578,7 +593,7 @@ function useSidebarThreads(input: {
       : projectFolders.flatMap((folder) => folder.threads)),
     ...visibleWorkingThreads,
     ...visibleSnoozedThreads,
-    ...flatSettledThreads,
+    ...renderedSettledThreads,
   ];
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
@@ -621,8 +636,10 @@ function useSidebarThreads(input: {
       const keys = sidebarFolderExpansionKeys(group);
       setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
     },
-    renderedSettledThreads: flatSettledThreads,
-    groupedSettledThreadKeys: new Set(groupedSettledThreads.map(threadShellKey)),
+    renderedSettledThreads,
+    settledGroups,
+    groupedSettledThreadKeys,
+    ungroupedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
     orderedThreadKeys: orderedThreads.map(threadShellKey),
@@ -1020,6 +1037,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
+  const settledRowsMultiline = useClientSettings(
+    (settings) => settings.boringSidebarSettledMultilineRows,
+  );
   const groupSettledEnabled = useClientSettings((s) => s.boringSidebarGroupSettled);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
@@ -1368,7 +1388,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectFolders,
     toggleProjectFolder,
     renderedSettledThreads,
+    settledGroups,
     groupedSettledThreadKeys,
+    ungroupedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
     orderedThreadKeys,
@@ -1390,13 +1412,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
-    folderGroups: boringSidebarEnabled || groupSettledEnabled
+    folderGroups: boringSidebarEnabled
       ? scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
           [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
         : scopedProjectGroups
       : null,
     groupSettledEnabled,
+    settledGroupSources:
+      groupSettledEnabled && !boringSidebarEnabled
+        ? scopedProjectGroups.length === 0
+          ? // An archived project keeps a section for its settled threads, below the rest.
+            [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+          : scopedProjectGroups
+        : // Boring mode labels the shelf with the same folders as the active area.
+          null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
   });
@@ -2120,7 +2150,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         });
   const sidebarSortingStrategy = createSidebarSortingStrategy({
     items: sidebarListItems,
-    enabled: !isContextDrag,
+    // The grouped settled shelf renders rows outside dnd-kit's flat projection;
+    // frozen transforms would misplace them mid-drag.
+    enabled: !isContextDrag && settledGroups === null,
     boundaryLabelHeight: SIDEBAR_DRAG_LABEL_HEIGHT,
     settledOrder: draggedSettledOrder,
     ...(draggedActiveOrder === undefined ? {} : { activeOrder: draggedActiveOrder }),
@@ -3062,7 +3094,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
       // The folder sidebar's header button always opens the picker.
-      scopedProjectGroups: boringSidebarEnabled || groupSettledEnabled ? [] : scopedProjectGroups,
+      scopedProjectGroups: boringSidebarEnabled ? [] : scopedProjectGroups,
       viewed: newThreadContext.activeThread ?? newThreadContext.activeDraftThread,
     });
     if (scopedProjectRef) {
@@ -3520,19 +3552,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       section: SidebarSection,
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
+                      // Settled-group rows use the settled multiline setting, not the folder one.
+                      settledGroupRow?: boolean,
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
                       );
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
-                      const rowVariant = folderRow
-                        ? folderRowsMultiline
+                      const rowVariant = settledGroupRow
+                        ? settledRowsMultiline
                           ? "folder-multiline"
                           : "folder"
-                        : isCard
-                          ? "card"
-                          : "slim";
+                        : folderRow
+                          ? folderRowsMultiline
+                            ? "folder-multiline"
+                            : "folder"
+                          : isCard
+                            ? "card"
+                            : "slim";
                       return (
                         <SortableThreadRow
                           key={threadKey}
@@ -3642,9 +3680,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
                         if (projectFolders !== null && item.section === "active") continue;
-                        // Settled threads folded into folders draw with the folder rows below.
+                        // The grouped Settled shelf draws its rows in its own place below.
                         if (
-                          projectFolders !== null &&
+                          settledGroups !== null &&
                           item.section === "settled" &&
                           groupedSettledThreadKeys.has(item.key)
                         ) {
@@ -3767,6 +3805,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               }}
                             />,
                           );
+                          // Grouped shelf: project group headers inside the Settled shelf.
+                          if (settledGroups !== null) {
+                            for (const group of settledGroups) {
+                              items.push(
+                                <SettledProjectGroupHeader
+                                  key={`settled-group:${group.group.projectKey}`}
+                                  group={group.group}
+                                  count={group.threads.length}
+                                />,
+                              );
+                              for (const thread of group.threads) {
+                                items.push(
+                                  renderThreadRow(
+                                    thread,
+                                    "settled",
+                                    `settled-group:${group.group.projectKey}`,
+                                    true,
+                                  ),
+                                );
+                              }
+                            }
+                            for (const thread of ungroupedSettledThreads) {
+                              items.push(renderThreadRow(thread, "settled"));
+                            }
+                          }
                           break;
                         case "settled-placeholder":
                           items.push(
