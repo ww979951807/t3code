@@ -76,9 +76,36 @@ function BoringSidebarRow() {
       {settings.boringSidebarEnabled ? (
         <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
           <BoringSidebarMultilineRow />
+          <BoringSidebarGroupSettledRow />
         </div>
       ) : null}
     </SettingsRow>
+  );
+}
+
+function BoringSidebarGroupSettledRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("boring-sidebar-group-settled")}
+      devicePreference
+      className="px-0 py-2 sm:px-0"
+      description={gt(
+        "Also fold settled threads into their project folders instead of the Settled shelf below.",
+      )}
+      control={
+        <Switch
+          checked={settings.boringSidebarGroupSettled}
+          onCheckedChange={(checked) =>
+            updateSettings({ boringSidebarGroupSettled: Boolean(checked) })
+          }
+          aria-label={gt("Group settled threads by project")}
+        />
+      }
+    />
   );
 }
 
