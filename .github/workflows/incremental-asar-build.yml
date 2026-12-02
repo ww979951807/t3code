@@ -70,6 +70,11 @@ jobs:
           targets: ${{ matrix.rust_target }}
 
       - name: Build unpacked app (JS bundle + staging + asar packing)
+        env:
+          # The dir target leaves the unpacked Electron tree loose (hundreds of
+          # files), tripping the payload-count heuristic sized for NSIS output.
+          # Only the asar media below is consumed, so raise the limit.
+          T3CODE_DESKTOP_PAYLOAD_FILE_LIMIT: "10000"
         run: vp run dist:desktop:artifact --platform ${{ matrix.platform }} --target dir --arch ${{ matrix.arch }} --verbose
 
       - name: Upload asar media
