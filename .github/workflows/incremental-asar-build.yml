@@ -1,0 +1,77 @@
+name: Incremental asar build
+
+# Incremental media build for development forks: rebuilds ONLY the two Electron
+# asar archives affected by web/desktop source changes, without any installer
+# packaging. The official `dist:desktop:artifact` script with `--target dir`
+# runs the standard JS bundle build and stages the app exactly like a release,
+# but stops at an unpacked directory, so `resources/app.asar`,
+# `resources/app.asar.unpacked/`, `resources/server.asar`, and
+# `resources/server.asar.unpacked/` can replace the same files in an installed
+# T3 Code (Electron fuses have asar integrity validation disabled).
+#
+# Dispatch: Actions -> "Incremental asar build" -> Run workflow, on the branch
+# holding the changes. Artifacts: asar-media-<platform>-<arch>.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: incremental-asar-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Fork builds default to telemetry channel "dev"; release builds use the
+  # release channel. Keep the official value so behavior matches stock builds.
+  T3CODE_TELEMETRY_CHANNEL: stable
+
+jobs:
+  build:
+    name: Build asar media (${{ matrix.platform }}-${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win
+            arch: x64
+            runner: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # build-desktop-artifact.ts resolves the commit hash via git.
+          fetch-depth: 1
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/desktop... --filter=t3...
+
+      - name: Ensure Electron runtime is installed
+        run: vp run --filter @t3tools/desktop ensure:electron
+
+      # stageResourceMonitor runs cargo for the resource monitor helper; the
+      # MSVC toolchain itself is preinstalled on GitHub Windows runners.
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Build unpacked app (JS bundle + staging + asar packing)
+        run: vp run dist:desktop:artifact --platform ${{ matrix.platform }} --target dir --arch ${{ matrix.arch }} --verbose
+
+      - name: Upload asar media
+        uses: actions/upload-artifact@v4
+        with:
+          name: asar-media-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            release/win-unpacked/resources/app.asar
+            release/win-unpacked/resources/app.asar.unpacked/
+            release/win-unpacked/resources/server.asar
+            release/win-unpacked/resources/server.asar.unpacked/
+          if-no-files-found: error
